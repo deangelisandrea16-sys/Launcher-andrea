@@ -46,6 +46,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -89,6 +90,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
@@ -175,6 +177,10 @@ class MainActivity : ComponentActivity() {
     private val resetTick = mutableIntStateOf(0)
     private val update = mutableStateOf<UpdateInfo?>(null)
     private val editMode = mutableStateOf(false)
+    private val dragKey = mutableStateOf<String?>(null)
+    private val dragPos = mutableStateOf(Offset.Zero)
+    private val dropKey = mutableStateOf<String?>(null)
+    private val cellBounds = mutableMapOf<String, Rect>()
     private val pickFor = mutableStateOf<String?>(null)
     private val taskLists = mutableStateOf<Map<String, List<String>>>(emptyMap())
     private val contacts = mutableStateOf<List<Contact>>(emptyList())
@@ -331,6 +337,18 @@ class MainActivity : ComponentActivity() {
         m[i] = m[j].also { m[j] = m[i] }
         return m
     }
+
+    private fun moveTo(list: List<String>, pkg: String, index: Int): List<String> {
+        if (pkg !in list) return list
+        val m = list.toMutableList()
+        m.remove(pkg)
+        m.add(index.coerceIn(0, m.size), pkg)
+        return m
+    }
+
+    /** Lista attuale di un'Attività (personalizzata o automatica). */
+    private fun currentTaskList(t: Task): List<String> =
+        taskLists.value[t.name].orEmpty().ifEmpty { activityApps(t).map { it.pkg } }
 
     private fun editList(target: String, change: (List<String>) -> List<String>) {
         if (target == "ess") {
@@ -606,6 +624,7 @@ class MainActivity : ComponentActivity() {
             railLetter = null
         }
         LaunchedEffect(tick) { editMode.value = false; pickFor.value = null }
+        LaunchedEffect(editMode.value) { if (!editMode.value) { cellBounds.clear(); dragKey.value = null } }
         BackHandler(enabled = searchOpen || drawerOpen || railLetter != null || editMode.value || pickFor.value != null) {
             when {
                 pickFor.value != null -> pickFor.value = null
@@ -652,8 +671,10 @@ class MainActivity : ComponentActivity() {
                         detectVerticalDragGestures(
                             onDragStart = { total = 0f },
                             onDragEnd = {
-                                if (total < -120f) drawerOpen = true
-                                if (total > 120f) expandNotifications()
+                                if (!editMode.value) {
+                                    if (total < -120f) drawerOpen = true
+                                    if (total > 120f) expandNotifications()
+                                }
                             },
                         ) { _, dy -> total += dy }
                     }
@@ -699,7 +720,7 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun EditBar() {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().height(34.dp)) {
-            Text("MODIFICA · usa ‹ › per spostare, ✕ per togliere", fontFamily = Mono, fontSize = 10.sp, color = Accent, modifier = Modifier.weight(1f))
+            Text("MODIFICA · trascina per spostare, ✕ per togliere", fontFamily = Mono, fontSize = 10.sp, color = Accent, modifier = Modifier.weight(1f))
             Box(
                 Modifier.clip(RoundedCornerShape(17.dp)).background(Ink).clickable { editMode.value = false }.padding(horizontal = 14.dp, vertical = 8.dp),
             ) { Text("Fine", color = Night, fontSize = 13.sp, fontWeight = FontWeight.Medium) }
@@ -709,13 +730,13 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun EditControls(target: String, pkg: String) {
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf("‹" to -1, "›" to 1, "✕" to 0).forEach { (g, d) ->
+            listOf("✕" to 0).forEach { (g, d) ->
                 Box(
                     Modifier
                         .size(26.dp)
                         .clip(CircleShape)
                         .background(Color(0x22FFFFFF))
-                        .clickable { editList(target) { l -> if (d == 0) l - pkg else move(l, pkg, d) } },
+                        .clickable { cellBounds.remove("$target|$pkg"); editList(target) { l -> if (d == 0) l - pkg else move(l, pkg, d) } },
                     contentAlignment = Alignment.Center,
                 ) { Text(g, fontSize = 13.sp, color = if (d == 0) Color(0xFFFF8A80) else Ink) }
             }
@@ -878,7 +899,49 @@ class MainActivity : ComponentActivity() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .onGloballyPositioned { bounds.value = it.boundsInWindow() }
+                    .onGloballyPositioned {
+                        val b = it.boundsInWindow()
+                        bounds.value = b
+                        if (editTarget != null) cellBounds["$editTarget|${a.pkg}"] = b
+                    }
+                    .zIndex(if (dragKey.value == "$editTarget|${a.pkg}") 1f else 0f)
+                    .graphicsLayer {
+                        val me = "$editTarget|${a.pkg}"
+                        val b = bounds.value
+                        if (editTarget != null && dragKey.value == me && b != null) {
+                            translationX = dragPos.value.x - b.center.x
+                            translationY = dragPos.value.y - b.center.y
+                            scaleX = 1.12f
+                            scaleY = 1.12f
+                            alpha = 0.9f
+                        }
+                    }
+                    .pointerInput(editTarget, a.pkg) {
+                        if (editTarget == null) return@pointerInput
+                        val me = "$editTarget|${a.pkg}"
+                        detectDragGestures(
+                            onDragStart = { off ->
+                                bounds.value?.let { b ->
+                                    dragKey.value = me
+                                    dragPos.value = Offset(b.left + off.x, b.top + off.y)
+                                }
+                            },
+                            onDragEnd = {
+                                // Lascia l'app sulla posizione dell'icona sotto il dito
+                                val over = dropKey.value?.substringAfter("|")
+                                if (over != null) editList(editTarget) { l -> moveTo(l, a.pkg, l.indexOf(over)) }
+                                dragKey.value = null
+                                dropKey.value = null
+                            },
+                            onDragCancel = { dragKey.value = null; dropKey.value = null },
+                        ) { change, amount ->
+                            change.consume()
+                            dragPos.value = dragPos.value + amount
+                            dropKey.value = cellBounds.entries.firstOrNull { (k, rect) ->
+                                k.startsWith("$editTarget|") && k != me && rect.contains(dragPos.value)
+                            }?.key
+                        }
+                    }
                     .clip(RoundedCornerShape(14.dp))
                     .combinedClickable(
                         onClick = { if (editTarget == null) { markFrom(bounds.value); launch(a) } },
@@ -886,7 +949,13 @@ class MainActivity : ComponentActivity() {
                     )
                     .padding(vertical = 4.dp),
             ) {
-                Image(a.icon, contentDescription = a.label, modifier = Modifier.size(sizeDp.dp))
+                val isDrop = editTarget != null && dropKey.value == "$editTarget|${a.pkg}"
+                Image(
+                    a.icon, contentDescription = a.label,
+                    modifier = Modifier
+                        .size(sizeDp.dp)
+                        .then(if (isDrop) Modifier.border(2.dp, Accent, RoundedCornerShape(14.dp)) else Modifier),
+                )
                 if (editTarget != null) {
                     Spacer(Modifier.height(4.dp))
                     EditControls(editTarget, a.pkg)
@@ -1126,20 +1195,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     list.forEachIndexed { i, a ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (i == hover) Color(0x26E8A33D) else Color.Transparent)
-                                .clickable { onLetter(null); launch(a) }
-                                .padding(horizontal = 8.dp),
-                        ) {
-                            Image(a.icon, contentDescription = null, modifier = Modifier.size(32.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Text(a.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        RailRow(a, i == hover) { onLetter(null) }
                     }
                 }
             }
@@ -1291,6 +1347,28 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun RailRow(a: AppEntry, highlighted: Boolean, close: () -> Unit) {
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (highlighted) Color(0x26E8A33D) else Color.Transparent)
+                    .combinedClickable(onClick = { close(); launch(a) }, onLongClick = { menu = true })
+                    .padding(horizontal = 8.dp),
+            ) {
+                Image(a.icon, contentDescription = null, modifier = Modifier.size(32.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(a.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            AppMenu(a, menu) { menu = false }
+        }
+    }
+
+    @Composable
     private fun AppMenu(a: AppEntry, open: Boolean, onDismiss: () -> Unit) {
         DropdownMenu(
             expanded = open,
@@ -1302,8 +1380,23 @@ class MainActivity : ComponentActivity() {
             val isPinned = a.pkg in pinned.value
             DropdownMenuItem(
                 text = { Text(if (isPinned) "Rimuovi dagli essenziali" else "Aggiungi agli essenziali", color = Ink, fontSize = 15.sp) },
-                onClick = { togglePin(a.pkg); onDismiss() },
+                onClick = {
+                    togglePin(a.pkg)
+                    toast(if (isPinned) "Tolta dagli essenziali" else "Aggiunta agli essenziali")
+                    onDismiss()
+                },
             )
+            listOf(Task.Ufficio, Task.Set, Task.Gara, Task.Relax).forEach { t ->
+                val inside = a.pkg in currentTaskList(t)
+                DropdownMenuItem(
+                    text = { Text(if (inside) "Togli da ${t.label}" else "Aggiungi a ${t.label}", color = Ink, fontSize = 15.sp) },
+                    onClick = {
+                        editList(t.name) { l -> if (a.pkg in l) l - a.pkg else l + a.pkg }
+                        toast(if (inside) "Tolta da ${t.label}" else "Aggiunta a ${t.label}")
+                        onDismiss()
+                    },
+                )
+            }
             DropdownMenuItem(text = { Text("Info app", color = Ink, fontSize = 15.sp) }, onClick = { appInfo(a.pkg); onDismiss() })
             DropdownMenuItem(text = { Text("Disinstalla", color = Color(0xFFFF8A80), fontSize = 15.sp) }, onClick = { uninstall(a.pkg); onDismiss() })
         }
