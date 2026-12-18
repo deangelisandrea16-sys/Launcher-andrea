@@ -216,6 +216,8 @@ class MainActivity : ComponentActivity() {
     private val commands: List<Cmd> by lazy {
         listOf(
             Cmd("Widget") { widgetsOpen.value = true },
+            Cmd("Agenda vocale") { openAgenda() },
+            Cmd("Cambia link Agenda (dagli appunti)") { saveAgendaLink() },
             Cmd("Sveglia") { openAlarms() },
             Cmd("Hotspot") { openHotspot() },
             Cmd("Controllo PC (spegni, riavvia)") { openPc() },
@@ -347,6 +349,36 @@ class MainActivity : ComponentActivity() {
         Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))),
         "Browser non disponibile",
     )
+
+    /** Link di claude.ai negli appunti, oppure null. */
+    private fun claudeLinkFromClipboard(): String? {
+        val text = getSystemService(ClipboardManager::class.java)?.primaryClip
+            ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString()?.trim() ?: return null
+        val u = Uri.parse(text)
+        return if (u.scheme == "https" && u.host == "claude.ai" && (u.path?.length ?: 0) > 1) text else null
+    }
+
+    private fun saveAgendaLink(): String? {
+        val link = claudeLinkFromClipboard()
+        if (link == null) {
+            toast("Copia prima il link del progetto Agenda, poi riprova")
+            return null
+        }
+        getSharedPreferences("launcher", MODE_PRIVATE).edit().putString("agendaLink", link).apply()
+        toast("Link Agenda salvato")
+        return link
+    }
+
+    /** Apre il progetto Agenda in Claude. Al primo tocco prende il link dagli appunti. */
+    private fun openAgenda() {
+        val link = getSharedPreferences("launcher", MODE_PRIVATE).getString("agendaLink", null) ?: saveAgendaLink() ?: return
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            startActivity(Intent(view).setPackage("com.anthropic.claude"))
+        } catch (e: Exception) {
+            safeStart(view, "Claude non disponibile")
+        }
+    }
 
     private fun copy(text: String) {
         getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("risultato", text))
@@ -1130,8 +1162,10 @@ class MainActivity : ComponentActivity() {
             ) {
                 SearchGlyph()
                 Spacer(Modifier.width(10.dp))
-                Text("Cerca o scorri le lettere", fontSize = 15.sp, color = Dim)
+                Text("Cerca", fontSize = 15.sp, color = Dim, maxLines = 1)
             }
+            Spacer(Modifier.width(12.dp))
+            AgendaKey()
             Spacer(Modifier.width(12.dp))
             ShazamOrb()
         }
@@ -1143,6 +1177,34 @@ class MainActivity : ComponentActivity() {
             val w = size.width
             drawCircle(Muted, radius = w * 0.32f, center = Offset(w * 0.42f, w * 0.42f), style = Stroke(width = w * 0.11f))
             drawLine(Muted, Offset(w * 0.66f, w * 0.66f), Offset(w * 0.95f, w * 0.95f), strokeWidth = w * 0.11f)
+        }
+    }
+
+    @Composable
+    private fun AgendaKey() {
+        Box(
+            Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(Ink)
+                .combinedClickable(onClickLabel = "Agenda vocale", onLongClickLabel = "Cambia link Agenda", onLongClick = { saveAgendaLink() }) { openAgenda() },
+            contentAlignment = Alignment.Center,
+        ) {
+            // Microfono
+            Canvas(Modifier.size(24.dp)) {
+                val w = size.width
+                val line = w * 0.09f
+                drawRoundRect(
+                    Night, Offset(w * 0.36f, w * 0.06f), androidx.compose.ui.geometry.Size(w * 0.28f, w * 0.5f),
+                    androidx.compose.ui.geometry.CornerRadius(w * 0.14f),
+                )
+                drawArc(
+                    Night, 0f, 180f, false, Offset(w * 0.22f, w * 0.14f), androidx.compose.ui.geometry.Size(w * 0.56f, w * 0.56f),
+                    style = Stroke(width = line),
+                )
+                drawLine(Night, Offset(w * 0.5f, w * 0.7f), Offset(w * 0.5f, w * 0.92f), strokeWidth = line)
+                drawLine(Night, Offset(w * 0.32f, w * 0.92f), Offset(w * 0.68f, w * 0.92f), strokeWidth = line)
+            }
         }
     }
 
