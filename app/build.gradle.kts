@@ -33,6 +33,11 @@ android {
     }
 
     buildTypes {
+        // Copia di prova: si installa accanto al launcher vero, senza toccarlo.
+        debug {
+            applicationIdSuffix = ".prova"
+            versionNameSuffix = "-prova"
+        }
         release {
             isMinifyEnabled = false
             signingConfig = if (keystorePath != null) signingConfigs.getByName("release")
