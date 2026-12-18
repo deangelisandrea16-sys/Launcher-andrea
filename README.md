@@ -14,6 +14,7 @@ Impostazioni → App → App predefinite → Schermata Home → **Avvio di siste
 - Ora, data, prossima sveglia
 - Ricerca istantanea (app + comandi), offline
 - App principali fissabili (pressione lunga → Fissa/Rimuovi, Info, Disinstalla)
+- Pagina Widget: scorri verso sinistra o tocca "Widget"; Aggiungi, Modifica (sposta, altezza, metà/intero, togli)
 - Musica: play/pausa, avanti, indietro + Shazam
 - Comandi rapidi: Sveglia, Hotspot, Spegni PC (da collegare)
 - Tutte le app: scorri verso l'alto; le app nuove compaiono in cima con "Nuova"

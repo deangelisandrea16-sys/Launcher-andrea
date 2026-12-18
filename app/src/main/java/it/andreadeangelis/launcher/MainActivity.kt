@@ -35,7 +35,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -47,6 +49,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -193,6 +196,8 @@ class MainActivity : ComponentActivity() {
     private val nextEventPlace = mutableStateOf("")
     private val dlProgress = mutableStateOf<Float?>(null)
     private val enterTick = mutableIntStateOf(0)
+    private val widgets by lazy { WidgetCenter(this) }
+    private val widgetsOpen = mutableStateOf(false)
 
     /** Ultima zona toccata: l'app si apre "crescendo" da lì. */
     private var pendingFrom: Rect? = null
@@ -210,6 +215,7 @@ class MainActivity : ComponentActivity() {
 
     private val commands: List<Cmd> by lazy {
         listOf(
+            Cmd("Widget") { widgetsOpen.value = true },
             Cmd("Sveglia") { openAlarms() },
             Cmd("Hotspot") { openHotspot() },
             Cmd("Controllo PC (spegni, riavvia)") { openPc() },
@@ -223,6 +229,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetsOpen.value = intent?.getBooleanExtra(EXTRA_WIDGETS, false) == true
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -252,8 +259,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        widgets.start()
+    }
+
+    override fun onStop() {
+        widgets.stop()
+        super.onStop()
+    }
+
+    @Deprecated("Serve per permesso e configurazione dei widget")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (widgets.onResult(requestCode, resultCode)) return
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onResume() {
         super.onResume()
+        widgets.reload()
         enterTick.intValue = enterTick.intValue + 1
         refresh()
     }
@@ -261,6 +286,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         resetTick.intValue = resetTick.intValue + 1
+        widgetsOpen.value = intent.getBooleanExtra(EXTRA_WIDGETS, false)
     }
 
     private fun refresh() {
@@ -678,6 +704,14 @@ class MainActivity : ComponentActivity() {
                             },
                         ) { _, dy -> total += dy }
                     }
+                    .pointerInput(Unit) {
+                        // Scorri verso sinistra: pagina Widget
+                        var total = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { total = 0f },
+                            onDragEnd = { if (!editMode.value && total < -120f) widgetsOpen.value = true },
+                        ) { _, dx -> total += dx }
+                    }
             ) {
                 UpdateBanner()
                 if (editMode.value) EditBar() else TaskChips()
@@ -694,6 +728,12 @@ class MainActivity : ComponentActivity() {
             }
 
             Rail(railLetter) { railLetter = it }
+
+            AnimatedVisibility(
+                visible = widgetsOpen.value,
+                enter = slideInHorizontally { it } + fadeIn(),
+                exit = slideOutHorizontally { it } + fadeOut(),
+            ) { WidgetsPage(widgets) { widgetsOpen.value = false } }
 
             AnimatedVisibility(
                 visible = searchOpen,
@@ -794,10 +834,16 @@ class MainActivity : ComponentActivity() {
             fontSize = 88.sp, fontWeight = FontWeight.Light, letterSpacing = (-4).sp, lineHeight = 86.sp,
         )
         Spacer(Modifier.height(10.dp))
-        Text(
-            SimpleDateFormat("EEEE d MMMM", Locale.ITALY).format(now).uppercase(Locale.ITALY),
-            fontFamily = Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                SimpleDateFormat("EEEE d MMMM", Locale.ITALY).format(now).uppercase(Locale.ITALY),
+                fontFamily = Mono, fontSize = 12.sp, letterSpacing = 2.sp, color = Muted, modifier = Modifier.weight(1f),
+            )
+            Text(
+                "Widget", color = Accent, fontSize = 13.sp,
+                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { widgetsOpen.value = true }.padding(6.dp),
+            )
+        }
         Spacer(Modifier.height(14.dp))
         when {
             !weatherOk.value -> InfoLine("Mostra il meteo") { askLocation.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
@@ -1505,5 +1551,9 @@ class MainActivity : ComponentActivity() {
             t, fontFamily = Mono, color = Dim, fontSize = 11.sp, letterSpacing = 1.5.sp,
             modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 4.dp),
         )
+    }
+
+    companion object {
+        const val EXTRA_WIDGETS = "it.andreadeangelis.launcher.WIDGETS"
     }
 }
