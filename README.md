@@ -15,6 +15,7 @@ Impostazioni → App → App predefinite → Schermata Home → **Avvio di siste
 - Ricerca istantanea (app + comandi), offline
 - App principali fissabili (pressione lunga → Fissa/Rimuovi, Info, Disinstalla)
 - Pagina Widget: scorri verso sinistra o tocca "Widget"; Aggiungi, Modifica (sposta, altezza, metà/intero, togli)
+- Tasto microfono: apre il progetto Agenda in Claude (link preso dagli appunti; pressione lunga per cambiarlo)
 - Musica: play/pausa, avanti, indietro + Shazam
 - Comandi rapidi: Sveglia, Hotspot, Spegni PC (da collegare)
 - Tutte le app: scorri verso l'alto; le app nuove compaiono in cima con "Nuova"
