@@ -394,6 +394,7 @@ class MainActivity : ComponentActivity() {
     // ---------- Aggiornamenti ----------
 
     private fun checkUpdate(force: Boolean) {
+        if (packageName.endsWith(".prova")) return // la copia di prova non si aggiorna
         lifecycleScope.launch {
             val u = withContext(Dispatchers.IO) { Updater.check(this@MainActivity, force) }
             update.value = u
